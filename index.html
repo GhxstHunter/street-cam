@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b0d0c">
+<title>London Street Cams</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&family=VT323&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+/* VOICE: control-room calm, a CCTV operator's desk for London's streets
+   IDEA: a bank of monitors — every tile is a screen with a burnt-in timestamp
+   PICTURE: the live feeds themselves, edge to edge
+   COLOUR/TYPE: near-black glass, phosphor white, one REC red; Archivo + VT323 overlays
+   LAYOUT: sticky top bar, scrolling monitor grid, bottom tab bar, full-screen viewer */
+:root{--bg:#0b0d0c;--panel:#141716;--line:#262b29;--ink:#eef2ef;--dim:#8d9892;--rec:#ff2d2d;--ok:#3ee07a;--safe-b:env(safe-area-inset-bottom);--safe-t:env(safe-area-inset-top)}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Archivo,system-ui,sans-serif;overflow-x:clip}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--ok);outline-offset:2px}
+.mono{font-family:VT323,ui-monospace,monospace;letter-spacing:.02em}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{position:sticky;top:0;z-index:20;background:rgba(11,13,12,.92);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid var(--line);padding:calc(10px + var(--safe-t)) 16px 10px}
+.top{display:flex;align-items:center;gap:10px}
+.top h1{margin:0;font-size:clamp(18px,5vw,22px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:800;letter-spacing:-.01em;flex:1}
+.rec{display:inline-flex;align-items:center;gap:6px;font-size:20px;color:var(--rec)}
+.rec i{width:10px;height:10px;border-radius:50%;background:var(--rec);animation:blink 1.4s infinite}
+@keyframes blink{50%{opacity:.2}}
+.clock{font-size:22px;color:var(--dim)}
+.tools{display:flex;gap:8px;margin-top:10px}
+.tools input{flex:1;height:44px;border-radius:12px;border:1px solid var(--line);background:var(--panel);padding:0 14px;font-size:16px}
+.tools input::placeholder{color:var(--dim)}
+.chip{height:44px;padding:0 14px;border-radius:12px;border:1px solid var(--line);background:var(--panel);white-space:nowrap;font-weight:600;font-size:14px}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.status{font-size:13px;color:var(--dim);margin-top:8px;display:flex;justify-content:space-between;gap:8px}
+</style>
+<header>
+  <div class="top">
+    <h1>London Street Cams</h1>
+    <span class="rec mono"><i></i>LIVE</span>
+    <span class="clock mono" id="clock">--:--:--</span>
+  </div>
+  <div class="tools" id="tools">
+    <input id="q" type="search" placeholder="Search a road, junction or area" autocomplete="off" aria-label="Search cameras">
+    <button class="chip" id="near" aria-pressed="false">Near me</button>
+  </div>
+  <div class="status"><span id="stat">Connecting to TfL…</span><span id="upd"></span></div>
+</header>
+
+<style>
+main{padding:12px 12px calc(96px + var(--safe-b))}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr));gap:10px}
+@media(max-width:520px){.grid{grid-template-columns:1fr 1fr;gap:8px}}
+.tile{position:relative;display:block;width:100%;padding:0;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#050606;text-align:left}
+.tile .scr{position:relative;aspect-ratio:4/3;background:repeating-linear-gradient(0deg,#0c0f0e 0 2px,#070908 2px 4px)}
+.tile img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;opacity:0;transition:opacity .4s}
+.tile img.on{opacity:1}
+.tile .ts{position:absolute;left:6px;top:4px;font-size:17px;color:#fff;text-shadow:0 1px 2px #000,0 0 4px #000}
+.tile .star{position:absolute;right:6px;top:4px;font-size:16px;color:#ffd54a;text-shadow:0 1px 3px #000}
+.tile .cap{padding:8px 10px 10px;font-size:14px;font-weight:600;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:2.5em}
+.tile .cap small{display:block;font-weight:400;color:var(--dim);font-size:13px;margin-top:2px}
+.off{position:absolute;inset:0;display:grid;place-items:center;color:var(--dim);font-size:20px}
+.more{display:block;margin:16px auto 0;height:48px;padding:0 24px;border-radius:24px;border:1px solid var(--line);background:var(--panel);font-weight:600}
+.empty{padding:48px 16px;text-align:center;color:var(--dim)}
+.empty b{display:block;color:var(--ink);font-size:20px;margin-bottom:6px}
+.err{margin:24px auto;max-width:520px;padding:20px;border:1px solid #5a2222;background:#1c0f0f;border-radius:14px}
+.err button{margin-top:12px}
+</style>
+<main>
+  <section id="v-cams"><div class="grid" id="grid"></div><button class="more" id="more" hidden>Show more cameras</button></section>
+  <section id="v-saved" hidden><div class="grid" id="sgrid"></div></section>
+  <section id="v-wall" hidden></section>
+  <section id="v-map" hidden><div id="map"></div></section>
+  <footer>Powered by TfL Open Data · JamCams images © Transport for London</footer>
+</main>
+
+<style>
+#v-wall .bar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;align-items:center}
+#v-wall .bar span{flex:1;color:var(--dim);font-size:14px;min-width:160px}
+.wall{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.wall.one{grid-template-columns:1fr}
+.wall .tile .cap{font-size:13px;min-height:0;-webkit-line-clamp:1}
+.wall .cap small,.wall .star{display:none}
+.wall .x{position:absolute;right:6px;top:6px;color:#fff;width:32px;height:32px;border-radius:50%;border:0;background:rgba(0,0,0,.6);font-size:18px;line-height:1}
+#map{height:calc(100dvh - 230px - var(--safe-b) - var(--safe-t));min-height:360px;border-radius:14px;border:1px solid var(--line);background:#111}
+.leaflet-container{background:#0e1110;font:inherit}
+.leaflet-popup-content-wrapper,.leaflet-popup-tip{background:var(--panel);color:var(--ink)}
+.leaflet-popup-content{margin:10px;width:220px!important}
+.pop img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px;display:block;background:#000}
+.pop b{display:block;margin:8px 0 6px;font-size:14px}
+.pop button{width:100%;height:40px;border-radius:10px;border:0;background:var(--ink);color:var(--bg);font-weight:700}
+nav{position:fixed;left:0;right:0;bottom:0;z-index:30;display:grid;grid-template-columns:repeat(4,1fr);background:rgba(16,19,18,.96);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-top:1px solid var(--line);padding:6px 6px calc(6px + var(--safe-b))}
+nav button{height:54px;border:0;background:none;color:var(--dim);font-size:12px;font-weight:600;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;border-radius:12px}
+nav button svg{width:22px;height:22px}
+nav button[aria-current=page]{color:var(--ink);background:#1d2220}
+</style>
+<nav id="nav" aria-label="Views">
+  <button data-v="cams" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>Cameras</button>
+  <button data-v="map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/></svg>Map</button>
+  <button data-v="wall"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="8" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/></svg>Wall</button>
+  <button data-v="saved"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg>Saved</button>
+</nav>
+
+<style>
+.viewer{position:fixed;inset:0;z-index:50;background:#000;display:flex;flex-direction:column;padding-top:var(--safe-t)}
+.viewer[hidden]{display:none}
+.vtop{display:flex;align-items:center;gap:8px;padding:10px 12px}
+.vtop h2{margin:0;font-size:18px;line-height:1.2;flex:1}
+.vtop h2 small{display:block;color:var(--dim);font-weight:400;font-size:13px;margin-top:2px}
+.ib{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:#111;font-size:20px;display:grid;place-items:center;flex:none}
+.stage{position:relative;flex:1;display:grid;place-items:center;overflow:hidden;background:#000}
+.stage video,.stage img{max-width:100%;max-height:100%;width:100%;object-fit:contain;display:block}
+.stage .ts{position:absolute;left:12px;top:8px;font-size:22px;color:#fff;text-shadow:0 1px 3px #000}
+.stage .tag{position:absolute;right:12px;top:8px;font-size:20px;color:var(--rec);text-shadow:0 1px 3px #000}
+.stage .msg{position:absolute;bottom:12px;left:12px;right:12px;text-align:center;color:var(--dim);font-size:14px}
+.vbar{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;padding:10px 10px calc(12px + var(--safe-b))}
+.vbar button,.vbar a{height:56px;border-radius:12px;border:1px solid var(--line);background:#111;font-size:12px;font-weight:600;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;color:var(--ink);text-decoration:none}
+.vbar b{font-size:18px;line-height:1}
+.vbar [aria-pressed=true]{color:#ffd54a;border-color:#5b4c15}
+.toast{position:fixed;left:50%;bottom:calc(84px + var(--safe-b));transform:translateX(-50%);z-index:60;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:22px;font-weight:600;font-size:14px;opacity:0;pointer-events:none;transition:opacity .25s}
+.toast.on{opacity:1}
+footer{color:var(--dim);font-size:13px;text-align:center;padding:24px 12px 0}
+footer a{color:var(--ink)}
+</style>
+<div class="viewer" id="viewer" hidden role="dialog" aria-modal="true" aria-labelledby="vname">
+  <div class="vtop">
+    <button class="ib" id="vclose" aria-label="Close">✕</button>
+    <h2 id="vname">Camera<small id="vsub"></small></h2>
+    <button class="ib" id="vmode" aria-label="Switch between video clip and still">▶</button>
+  </div>
+  <div class="stage" id="stage"></div>
+  <div class="vbar">
+    <button id="vprev"><b>‹</b>Nearby</button>
+    <button id="vsave" aria-pressed="false"><b>☆</b>Save</button>
+    <button id="vwall"><b>⊞</b>To wall</button>
+    <a id="vmap" href="#" target="_blank" rel="noopener"><b>⌖</b>Maps</a>
+    <button id="vnext"><b>›</b>Nearby</button>
+  </div>
+</div>
+<div class="toast" id="toast" role="status"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+{
+const API='https://api.tfl.gov.uk/Place/Type/JamCam';
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
+let cams=[],byId={},list=[],shown=0,PAGE=40,view='cams',me=null,bust=Date.now(),cur=null,useVideo=store.get('lsc-video',true);
+let saved=new Set(store.get('lsc-saved',[])),wall=store.get('lsc-wall',[]);
+let map=null,markers=null;
+
+const toast=t=>{const e=$('#toast');e.textContent=t;e.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>e.classList.remove('on'),1800)};
+const tick=()=>{$('#clock').textContent=new Date().toLocaleTimeString('en-GB')};tick();setInterval(tick,1000);
+
+function parse(raw){
+  return raw.map(p=>{
+    const a={};(p.additionalProperties||[]).forEach(x=>a[x.key]=x.value);
+    const id=String(p.id||'').replace('JamCams_','');
+    return {id,name:p.commonName||'Unnamed camera',view:a.view||'',img:a.imageUrl||'',vid:a.videoUrl||'',ok:a.available!=='false',lat:+p.lat,lon:+p.lon};
+  }).filter(c=>c.img&&isFinite(c.lat));
+}
+async function load(){
+  $('#stat').textContent='Connecting to TfL…';
+  try{
+    const r=await fetch(API);if(!r.ok)throw new Error('HTTP '+r.status);
+    cams=parse(await r.json());byId={};cams.forEach(c=>byId[c.id]=c);
+    const on=cams.filter(c=>c.ok).length;
+    $('#stat').textContent=`${on} of ${cams.length} cameras online`;
+    stamp();apply();renderSaved();renderWall();if(map)plot();
+  }catch(e){
+    $('#stat').textContent='Offline';
+    $('#grid').innerHTML=`<div class="err"><b>Couldn't reach the TfL camera feed.</b><p>Check your connection. If it keeps failing, try again in a minute.</p><button class="chip" id="retry">Try again</button></div>`;
+    $('#retry').onclick=load;
+  }
+}
+const stamp=()=>{$('#upd').textContent='Updated '+new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})};
+const src=c=>c.img+'?t='+bust;
+const dist=(a,b)=>{const R=6371,r=Math.PI/180,dl=(b.lat-a.lat)*r,dn=(b.lon-a.lon)*r,x=Math.sin(dl/2)**2+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(x))};
+const km=d=>d<1?Math.round(d*1000)+' m':d.toFixed(1)+' km';
+
+function tile(c,extra=''){
+  const d=me?`<small>${km(dist(me,c))} away</small>`:(c.view?`<small>${esc(c.view)}</small>`:'');
+  return `<button class="tile" data-id="${esc(c.id)}"><div class="scr">${c.ok?`<img loading="lazy" alt="" src="${esc(src(c))}" onload="this.classList.add('on')" onerror="this.remove()">`:'<div class="off mono">NO SIGNAL</div>'}<span class="ts mono">CAM ${esc(c.id.split('.').pop())}</span>${saved.has(c.id)?'<span class="star">★</span>':''}</div><div class="cap">${esc(c.name)}${d}</div>${extra}</button>`;
+}
+function apply(){
+  const q=$('#q').value.trim().toLowerCase();
+  list=cams.filter(c=>!q||(c.name+' '+c.view+' '+c.id).toLowerCase().includes(q));
+  if(me)list.sort((a,b)=>dist(me,a)-dist(me,b));else list.sort((a,b)=>(b.ok-a.ok)||a.name.localeCompare(b.name));
+  shown=0;$('#grid').innerHTML='';more();
+  if(!list.length)$('#grid').innerHTML=`<div class="empty"><b>No cameras match “${esc(q)}”</b>Try a road name like A40, Oxford St or Blackwall.</div>`;
+}
+function more(){
+  const next=list.slice(shown,shown+PAGE);shown+=next.length;
+  $('#grid').insertAdjacentHTML('beforeend',next.map(c=>tile(c)).join(''));
+  $('#more').hidden=shown>=list.length;
+}
+function renderSaved(){
+  const s=[...saved].map(id=>byId[id]).filter(Boolean);
+  $('#sgrid').innerHTML=s.length?s.map(c=>tile(c)).join(''):`<div class="empty"><b>No saved cameras yet</b>Open any camera and tap Save to keep it here.</div>`;
+}
+function renderWall(){
+  const w=wall.map(id=>byId[id]).filter(Boolean);
+  $('#v-wall').innerHTML=`<div class="bar"><span>${w.length}/4 screens · stills refresh every minute</span><button class="chip" id="surf">Random 4</button>${w.length?'<button class="chip" id="clr">Clear</button>':''}</div>`+
+  (w.length?`<div class="wall${w.length===1?' one':''}">${w.map(c=>tile(c,`<span class="x" data-rm="${esc(c.id)}" role="button" aria-label="Remove from wall">×</span>`)).join('')}</div>`:`<div class="empty"><b>Build your monitor wall</b>Add up to four cameras from any camera's “To wall” button, or tap Random 4.</div>`);
+  $('#surf').onclick=()=>{const on=cams.filter(c=>c.ok);wall=[];while(wall.length<4&&on.length){wall.push(on.splice(Math.random()*on.length|0,1)[0].id)}store.set('lsc-wall',wall);renderWall()};
+  const cl=$('#clr');if(cl)cl.onclick=()=>{wall=[];store.set('lsc-wall',wall);renderWall()};
+}
+function plot(){
+  markers.clearLayers();
+  cams.forEach(c=>{
+    const m=L.circleMarker([c.lat,c.lon],{radius:6,weight:2,color:c.ok?'#0b0d0c':'#555',fillColor:c.ok?(saved.has(c.id)?'#ffd54a':'#ff2d2d'):'#666',fillOpacity:1});
+    m.bindPopup(()=>`<div class="pop"><img alt="" src="${esc(src(c))}"><b>${esc(c.name)}</b><button data-id="${esc(c.id)}">Watch</button></div>`);
+    markers.addLayer(m);
+  });
+}
+function initMap(){
+  if(map||!window.L){if(!window.L)$('#map').innerHTML='<div class="empty"><b>Map unavailable</b>The map library didn\'t load.</div>';return}
+  map=L.map('map',{zoomControl:false,preferCanvas:true}).setView([51.507,-0.118],12);
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',{maxZoom:19,attribution:'© OpenStreetMap © CARTO · Cameras: TfL'}).addTo(map);
+  L.control.zoom({position:'topright'}).addTo(map);
+  markers=L.layerGroup().addTo(map);plot();
+  if(me)map.setView([me.lat,me.lon],15);
+}
+
+function go(v){
+  view=v;['cams','saved','wall','map'].forEach(x=>$('#v-'+x).hidden=x!==v);
+  document.querySelectorAll('#nav button').forEach(b=>b.setAttribute('aria-current',b.dataset.v===v?'page':'false'));
+  $('#tools').style.display=v==='cams'?'':'none';
+  if(v==='saved')renderSaved();
+  if(v==='wall')renderWall();
+  if(v==='map'){initMap();setTimeout(()=>map&&map.invalidateSize(),50)}
+  window.scrollTo(0,0);
+}
+
+function open(c){
+  cur=c;$('#viewer').hidden=false;document.body.style.overflow='hidden';
+  $('#vname').firstChild.textContent=c.name;
+  $('#vsub').textContent=[c.view,me?km(dist(me,c))+' away':'',`CAM ${c.id}`].filter(Boolean).join(' · ');
+  $('#vsave').setAttribute('aria-pressed',saved.has(c.id));$('#vsave b').textContent=saved.has(c.id)?'★':'☆';
+  $('#vmap').href=`https://www.google.com/maps?q=${c.lat},${c.lon}`;
+  $('#vmode').textContent=useVideo?'▣':'▶';
+  stage();
+}
+function stage(){
+  const c=cur,st=$('#stage');
+  if(!c.ok){st.innerHTML='<div class="off mono" style="font-size:28px">NO SIGNAL</div><div class="msg">TfL has this camera switched off right now.</div>';return}
+  const ts=`<span class="ts mono" id="vts"></span><span class="tag mono">● ${useVideo?'CLIP':'STILL'}</span>`;
+  if(useVideo&&c.vid){
+    st.innerHTML=`<video autoplay muted loop playsinline poster="${esc(src(c))}" src="${esc(c.vid+'?t='+bust)}"></video>${ts}<div class="msg">Latest ~10 s clip, looped · TfL refreshes every few minutes</div>`;
+    const v=st.querySelector('video');v.onerror=()=>{useVideo=false;stage()};v.play&&v.play().catch(()=>{});
+  }else st.innerHTML=`<img alt="${esc(c.name)}" src="${esc(src(c))}">${ts}<div class="msg">Still frame · refreshes every minute</div>`;
+  const t=()=>{const e=$('#vts');if(e)e.textContent=new Date().toLocaleString('en-GB',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'}).replace(',','')};t();
+}
+function close(){$('#viewer').hidden=true;$('#stage').innerHTML='';document.body.style.overflow='';cur=null;if(view==='saved')renderSaved();if(view==='cams')refreshStars()}
+function refreshStars(){document.querySelectorAll('#grid .tile').forEach(t=>{const s=t.querySelector('.star'),has=saved.has(t.dataset.id);if(has&&!s)t.querySelector('.scr').insertAdjacentHTML('beforeend','<span class="star">★</span>');if(!has&&s)s.remove()})}
+function step(dir){
+  if(!cur)return;
+  const near=cams.filter(c=>c.id!==cur.id&&c.ok).map(c=>[dist(cur,c),c]).sort((a,b)=>a[0]-b[0]).slice(0,6).map(x=>x[1]);
+  if(!near.length)return;
+  // walk the nearest-neighbour chain: next = closest unseen, prev = back
+  step.hist=step.hist||[];
+  if(dir<0&&step.hist.length){open(byId[step.hist.pop()]);return}
+  step.hist.push(cur.id);const seen=new Set(step.hist);
+  open(near.find(c=>!seen.has(c.id))||near[0]);
+}
+
+document.addEventListener('click',e=>{
+  const rm=e.target.closest('[data-rm]');
+  if(rm){e.stopPropagation();wall=wall.filter(x=>x!==rm.dataset.rm);store.set('lsc-wall',wall);renderWall();return}
+  const t=e.target.closest('[data-id]');
+  if(t&&byId[t.dataset.id]){step.hist=[];open(byId[t.dataset.id])}
+});
+$('#nav').onclick=e=>{const b=e.target.closest('button');if(b)go(b.dataset.v)};
+$('#more').onclick=more;
+let qt;$('#q').addEventListener('input',()=>{clearTimeout(qt);qt=setTimeout(apply,180)});
+$('#near').onclick=()=>{
+  const b=$('#near');
+  if(me){me=null;b.setAttribute('aria-pressed','false');apply();return}
+  if(!navigator.geolocation){toast('Location not available');return}
+  b.textContent='Locating…';
+  navigator.geolocation.getCurrentPosition(p=>{me={lat:p.coords.latitude,lon:p.coords.longitude};b.textContent='Near me';b.setAttribute('aria-pressed','true');apply();toast('Sorted by distance')},
+    ()=>{b.textContent='Near me';toast('Location permission was refused')},{enableHighAccuracy:true,timeout:10000});
+};
+$('#vclose').onclick=close;
+$('#vmode').onclick=()=>{useVideo=!useVideo;store.set('lsc-video',useVideo);$('#vmode').textContent=useVideo?'▣':'▶';stage()};
+$('#vsave').onclick=()=>{const id=cur.id;saved.has(id)?saved.delete(id):saved.add(id);store.set('lsc-saved',[...saved]);$('#vsave').setAttribute('aria-pressed',saved.has(id));$('#vsave b').textContent=saved.has(id)?'★':'☆';toast(saved.has(id)?'Saved':'Removed from saved');if(map)plot()};
+$('#vwall').onclick=()=>{if(wall.includes(cur.id)){toast('Already on your wall');return}if(wall.length>=4)wall.shift();wall.push(cur.id);store.set('lsc-wall',wall);toast('Added to wall')};
+$('#vprev').onclick=()=>step(-1);$('#vnext').onclick=()=>step(1);
+document.addEventListener('keydown',e=>{if($('#viewer').hidden)return;if(e.key==='Escape')close();if(e.key==='ArrowRight')step(1);if(e.key==='ArrowLeft')step(-1)});
+let sx=null;$('#stage').addEventListener('touchstart',e=>sx=e.touches[0].clientX,{passive:true});
+$('#stage').addEventListener('touchend',e=>{if(sx==null)return;const dx=e.changedTouches[0].clientX-sx;if(Math.abs(dx)>60)step(dx<0?1:-1);sx=null});
+
+// refresh stills every 60 s, camera list every 5 min
+setInterval(()=>{bust=Date.now();stamp();document.querySelectorAll('.tile img').forEach(i=>{const id=i.closest('[data-id]').dataset.id;if(byId[id])i.src=src(byId[id])});const si=$('#stage img');if(si&&cur)si.src=src(cur)},60000);
+setInterval(()=>{if(document.visibilityState==='visible')fetch(API).then(r=>r.json()).then(j=>{parse(j).forEach(c=>{if(byId[c.id])Object.assign(byId[c.id],c)})}).catch(()=>{})},300000);
+
+load();
+}
+</script>
+</body>
+</html>
