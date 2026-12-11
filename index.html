@@ -91,6 +91,7 @@ main{padding:12px 12px calc(96px + var(--safe-b))}
 .wall .x{position:absolute;right:6px;top:6px;color:#fff;width:32px;height:32px;border-radius:50%;border:0;background:rgba(0,0,0,.6);font-size:18px;line-height:1}
 #map{height:calc(100dvh - 230px - var(--safe-b) - var(--safe-t));min-height:360px;border-radius:14px;border:1px solid var(--line);background:#111}
 .leaflet-container{background:#0e1110;font:inherit}
+.osm-dark{filter:invert(1) hue-rotate(180deg) brightness(.82) contrast(1.15) saturate(.35)}
 .leaflet-popup-content-wrapper,.leaflet-popup-tip{background:var(--panel);color:var(--ink)}
 .leaflet-popup-content{margin:10px;width:220px!important}
 .pop img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px;display:block;background:#000}
@@ -224,7 +225,7 @@ function plot(){
 function initMap(){
   if(map||!window.L){if(!window.L)$('#map').innerHTML='<div class="empty"><b>Map unavailable</b>The map library didn\'t load.</div>';return}
   map=L.map('map',{zoomControl:false,preferCanvas:true}).setView([51.507,-0.118],12);
-  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',{maxZoom:19,attribution:'© OpenStreetMap © CARTO · Cameras: TfL'}).addTo(map);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,className:'osm-dark',attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors · Cameras © TfL'}).addTo(map);
   L.control.zoom({position:'topright'}).addTo(map);
   markers=L.layerGroup().addTo(map);plot();
   if(me)map.setView([me.lat,me.lon],15);

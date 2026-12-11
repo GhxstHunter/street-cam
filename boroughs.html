@@ -28,6 +28,9 @@ button{cursor:pointer}
 <style>
 #map{position:fixed;inset:0;background:var(--bg)}
 .leaflet-container{background:var(--bg);font:inherit}
+.osm-dark{filter:invert(1) hue-rotate(180deg) brightness(.82) contrast(1.15) saturate(.35)}
+.osm-day{filter:grayscale(.85) brightness(1.06) contrast(.92)}
+.osm-street{filter:sepia(.25) saturate(.9) brightness(1.02)}
 .leaflet-control-attribution{font-size:10px;background:color-mix(in srgb,var(--panel) 80%,transparent)!important;color:var(--dim)}
 .leaflet-control-attribution a{color:var(--dim)}
 /* borough shapes: CSS transitions drive the fade when one is chosen */
@@ -150,12 +153,10 @@ const map=L.map('map',{zoomControl:false,zoomSnap:.25,minZoom:9,maxZoom:18,attri
 map.createPane('labels');map.getPane('labels').style.zIndex=450;map.getPane('labels').style.pointerEvents='none';
 map.createPane('pins');map.getPane('pins').style.zIndex=620;
 const svg=L.svg({padding:.5});
-let baseL,labelL;
+let baseL;
 function tiles(){
-  const s=STYLES[style];
-  if(baseL)map.removeLayer(baseL);if(labelL)map.removeLayer(labelL);
-  baseL=L.tileLayer(`https://{s}.basemaps.cartocdn.com/${s.base}/{z}/{x}/{y}{r}.png`,{maxZoom:19,attribution:'© OpenStreetMap contributors © CARTO · Cameras © TfL'}).addTo(map);
-  labelL=L.tileLayer(`https://{s}.basemaps.cartocdn.com/${s.labels}/{z}/{x}/{y}{r}.png`,{maxZoom:19,pane:'labels'}).addTo(map);
+  if(baseL)map.removeLayer(baseL);
+  baseL=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,className:'osm osm-'+style,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors · Cameras © TfL'}).addTo(map);
 }
 const boroLayer=L.layerGroup().addTo(map),labelLayer=L.layerGroup().addTo(map),pinLayer=L.layerGroup().addTo(map),dotLayer=L.layerGroup().addTo(map);
 let mask=null;
