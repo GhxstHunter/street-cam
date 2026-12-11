@@ -79,8 +79,10 @@ button{cursor:pointer}
 <style>
 .sheet{position:fixed;left:0;right:0;bottom:0;z-index:600;background:var(--panel);border-top:1px solid var(--line);border-radius:22px 22px 0 0;box-shadow:0 -10px 40px rgba(0,0,0,.35);padding:0 0 calc(10px + var(--safe-b));max-height:46dvh;display:flex;flex-direction:column;transition:transform .45s cubic-bezier(.2,.8,.2,1),max-height .45s ease}
 .sheet.min{transform:translateY(calc(100% - 92px - var(--safe-b)))}
+.sheet.dragging{transition:none}
+.sh-head{touch-action:pan-x}
 @media(min-width:900px){.sheet{left:16px;right:auto;width:400px;bottom:16px;border-radius:22px;border:1px solid var(--line);max-height:calc(100dvh - 120px)}.sheet.min{transform:none}}
-.grab{height:28px;border:0;background:none;width:100%;display:grid;place-items:center;flex:none}
+.grab{height:34px;touch-action:none;border:0;background:none;width:100%;display:grid;place-items:center;flex:none}
 .grab::before{content:"";width:40px;height:5px;border-radius:3px;background:var(--line)}
 .sh-head{padding:0 16px 10px;display:flex;align-items:flex-end;gap:12px;flex:none}
 .sh-head h2{margin:0;font-size:24px;line-height:1.1;font-weight:800;flex:1;text-wrap:balance}
@@ -238,7 +240,7 @@ function sheetBoro(){
   const list=[...b.cams].sort((x,y)=>(y.ok-x.ok)||x.name.localeCompare(y.name));
   $('#sheetBody').innerHTML=`<div class="sh-head"><h2>${esc(b.name)}</h2><div class="stat"><b>${on}</b><span>of ${b.cams.length} live</span></div></div>
   ${list.length?`<div class="strip" id="strip">${list.map(c=>`<button class="cam" data-c="${esc(c.id)}"><div class="scr">${c.ok?`<img loading="lazy" alt="" src="${esc(c.img+'?t='+bust)}" onload="this.classList.add('on')" onerror="this.remove()">`:'<div class="nosig mono">NO SIGNAL</div>'}<span class="ts mono">CAM ${esc(c.id.split('.').pop())}</span></div><span class="nm">${esc(c.name)}</span></button>`).join('')}</div>
-  <div class="hint">Tap a pin or a screen to watch · swipe for more</div>`:`<div class="hint">TfL doesn't run any JamCams inside ${esc(b.name)} right now. Try a neighbouring borough.</div>`}`;
+  <div class="hint">Tap a pin or screen to watch · swipe the panel down to see the map</div>`:`<div class="hint">TfL doesn't run any JamCams inside ${esc(b.name)} right now. Try a neighbouring borough.</div>`}`;
 }
 function pick(c,fromPin){
   selCam=c;
@@ -247,7 +249,7 @@ function pick(c,fromPin){
   document.querySelectorAll('.cam.sel').forEach(x=>x.classList.remove('sel'));
   const card=document.querySelector(`.cam[data-c="${CSS.escape(c.id)}"]`);
   if(card){card.classList.add('sel');card.scrollIntoView({behavior:'smooth',inline:'center',block:'nearest'})}
-  if(fromPin){map.panTo([c.lat,c.lon],{animate:true});return}
+  if(fromPin){$('#sheet').classList.remove('min');map.panTo([c.lat,c.lon],{animate:true});return}
   watch(c);
 }
 
@@ -315,6 +317,40 @@ async function start(){
   map.on('zoomend',toggleLabels);toggleLabels();
   const h=boros.find(x=>x.slug===location.hash.slice(1));
   if(h)choose(h);else overview(false);
+}
+
+/* ---------- swipe the panel down / up ---------- */
+{
+  const sh=$('#sheet');let d=null;
+  const peekOffset=()=>{const pb=parseFloat(getComputedStyle(sh).paddingBottom)||10;return Math.max(0,sh.offsetHeight-(92+pb-10))};
+  sh.addEventListener('touchstart',e=>{
+    if(innerWidth>=900||e.target.closest('input'))return;
+    const l=e.target.closest('.list');
+    const t=e.touches[0];
+    d={x:t.clientX,y:t.clientY,dy:0,axis:null,min:sh.classList.contains('min'),max:peekOffset(),list:l};
+  },{passive:true});
+  sh.addEventListener('touchmove',e=>{
+    if(!d)return;const t=e.touches[0],dx=t.clientX-d.x,dy=t.clientY-d.y;
+    if(!d.axis){if(Math.abs(dx)+Math.abs(dy)<8)return;d.axis=Math.abs(dy)>Math.abs(dx)?'y':'x'}
+    if(d.axis!=='y'){d=null;return}
+    // let a scrolled list scroll normally; only pull the panel from the top of the list
+    if(d.list&&!d.min&&(d.list.scrollTop>0||dy<0)){d=null;return}
+    e.preventDefault();d.dy=dy;
+    const off=Math.min(d.max,Math.max(0,(d.min?d.max:0)+dy));
+    sh.classList.add('dragging');sh.style.transform=`translateY(${off}px)`;
+  },{passive:false});
+  const end=()=>{
+    if(!d)return;
+    if(d.axis==='y'){
+      sh.classList.remove('dragging');sh.style.transform='';
+      if(d.min)sh.classList.toggle('min',d.dy>-40);else sh.classList.toggle('min',d.dy>60);
+    }
+    d=null;
+  };
+  sh.addEventListener('touchend',end);sh.addEventListener('touchcancel',end);
+  // tapping the open map tucks the panel away while you look around
+  map.on('click',()=>{if(sel&&innerWidth<900)sh.classList.add('min')});
+  map.on('dragstart',()=>{if(sel&&innerWidth<900)sh.classList.add('min')});
 }
 setInterval(()=>{bust=Date.now();document.querySelectorAll('.cam img').forEach(i=>{const c=cams.find(x=>x.id===i.closest('[data-c]').dataset.c);if(c)i.src=c.img+'?t='+bust})},60000);
 start();
